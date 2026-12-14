@@ -1,13 +1,38 @@
-
 local storage = minetest.get_mod_storage()
+
+-- Privileges
+
+minetest.register_privilege("cct_set", {
+    description = "Can set and change chat tags"
+})
+
+minetest.register_privilege("cct_remove", {
+    description = "Can remove chat tags"
+})
+
+minetest.register_privilege("cct_admin", {
+    description = "Full access to Colorful Chat Tags"
+})
+
+local function has_access(name, privilege)
+    return minetest.check_player_privs(name, {
+        cct_admin = true
+    }) or minetest.check_player_privs(name, {
+        [privilege] = true
+    })
+end
+
+-- Tag storage
 
 local function get_tag(name)
     local raw = storage:get_string("tag:" .. name)
+
     if raw == "" then
         return nil
     end
 
     local ok, data = pcall(minetest.parse_json, raw)
+
     if ok and type(data) == "table"
         and type(data.tag) == "string"
         and type(data.color) == "string"
@@ -18,11 +43,32 @@ local function get_tag(name)
     return nil
 end
 
+local function format_name(name)
+    local data = get_tag(name)
+
+    if not data then
+        return name
+    end
+
+    local colored_tag = minetest.colorize(
+        data.color,
+        "[" .. data.tag .. "]"
+    )
+
+    return colored_tag .. " " .. name
+end
+
+-- Set tag
+
 minetest.register_chatcommand("tagset", {
     params = "<player> <#RRGGBB> <tag>",
     description = "Set a player's colored chat tag",
-    privs = {server = true},
+
     func = function(name, param)
+        if not has_access(name, "cct_set") then
+            return false, "You don't have permission to use this command."
+        end
+
         local target, color, tag =
             param:match("^(%S+)%s+(#%x%x%x%x%x%x)%s+(.+)$")
 
@@ -31,6 +77,7 @@ minetest.register_chatcommand("tagset", {
         end
 
         tag = tag:match("^%s*(.-)%s*$")
+
         if tag == "" or #tag > 40 then
             return false, "The tag must contain between 1 and 40 characters."
         end
@@ -42,27 +89,140 @@ minetest.register_chatcommand("tagset", {
             color = color
         }))
 
+        minetest.log("action",
+            "[colorful_chat_tags] " .. name ..
+            " set a tag for " .. target .. "."
+        )
+
         return true, "Chat tag for " .. target .. " has been set: " .. tag
     end,
 })
 
+-- Remove tag
+
 minetest.register_chatcommand("tagremove", {
     params = "<player>",
     description = "Remove a player's chat tag",
-    privs = {server = true},
+
     func = function(name, param)
+        if not has_access(name, "cct_remove") then
+            return false, "You don't have permission to use this command."
+        end
+
         local target = param:match("^%s*(%S+)%s*$")
+
         if not target then
             return false, "Usage: /tagremove <player>"
         end
 
         storage:set_string("tag:" .. target, "")
+
+        minetest.log("action",
+            "[colorful_chat_tags] " .. name ..
+            " removed the tag of " .. target .. "."
+        )
+
         return true, "Chat tag for " .. target .. " has been removed."
     end,
 })
 
+-- Tag information
+
+minetest.register_chatcommand("taginfo", {
+    params = "<player>",
+    description = "Show information about a player's chat tag",
+
+    func = function(name, param)
+        if not has_access(name, "cct_admin") then
+            return false, "You don't have permission to use this command."
+        end
+
+        local target = param:match("^%s*(%S+)%s*$")
+
+        if not target then
+            return false, "Usage: /taginfo <player>"
+        end
+
+        local data = get_tag(target)
+
+        if not data then
+            return true, "Player " .. target .. " has no chat tag."
+        end
+
+        return true,
+            "Tag: " .. data.tag .. " | Color: " .. data.color
+    end,
+})
+
+-- Direct messages
+
+local function send_dm(name, param)
+    if not minetest.check_player_privs(name, {shout = true}) then
+        return false, "You don't have permission to use chat."
+    end
+
+    local target, message =
+        param:match("^%s*(%S+)%s+(.+)$")
+
+    if not target or not message then
+        return false, "Usage: /msg <player> <message>"
+    end
+
+    local player = minetest.get_player_by_name(target)
+
+    if not player then
+        return false, "Player " .. target .. " is not online."
+    end
+
+    minetest.chat_send_player(
+        target,
+        "DM from " .. format_name(name) .. ": " .. message
+    )
+
+    minetest.chat_send_player(
+        name,
+        "DM sent to " .. format_name(target) .. ": " .. message
+    )
+
+    return true
+end
+
+minetest.register_chatcommand("msg", {
+    params = "<player> <message>",
+    description = "Send a direct message to a player",
+    privs = {shout = true},
+
+    func = send_dm,
+})
+
+minetest.register_chatcommand("tell", {
+    params = "<player> <message>",
+    description = "Send a direct message to a player",
+    privs = {shout = true},
+
+    func = send_dm,
+})
+
+-- Public chat
+
 minetest.register_on_chat_message(function(name, message)
+
+    -- Do not intercept chat commands.
+    if message:sub(1, 1) == "/" then
+        return false
+    end
+
+    -- Enforce the shout privilege.
+    if not minetest.check_player_privs(name, {shout = true}) then
+        minetest.chat_send_player(
+            name,
+            "You don't have permission to use chat."
+        )
+        return true
+    end
+
     local data = get_tag(name)
+
     if not data then
         return false
     end
@@ -72,8 +232,21 @@ minetest.register_on_chat_message(function(name, message)
         "[" .. data.tag .. "]"
     )
 
-    minetest.chat_send_all(colored_tag .. " " .. name .. ": " .. message)
+    local formatted_message =
+        colored_tag .. " " .. name .. ": " .. message
+
+    -- Log tagged public messages.
+    minetest.log(
+        "action",
+        "<" .. name .. "> " .. message
+    )
+
+    minetest.chat_send_all(formatted_message)
+
     return true
 end)
 
-minetest.log("action", "[colorful_chat_tags] Loaded custom chat tags.")
+minetest.log(
+    "action",
+    "[colorful_chat_tags] Loaded Colorful Chat Tags v1.1.0."
+)
