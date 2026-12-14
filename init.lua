@@ -89,7 +89,8 @@ minetest.register_chatcommand("tagset", {
             color = color
         }))
 
-        minetest.log("action",
+        minetest.log(
+            "action",
             "[colorful_chat_tags] " .. name ..
             " set a tag for " .. target .. "."
         )
@@ -117,7 +118,8 @@ minetest.register_chatcommand("tagremove", {
 
         storage:set_string("tag:" .. target, "")
 
-        minetest.log("action",
+        minetest.log(
+            "action",
             "[colorful_chat_tags] " .. name ..
             " removed the tag of " .. target .. "."
         )
@@ -168,6 +170,12 @@ local function send_dm(name, param)
         return false, "Usage: /msg <player> <message>"
     end
 
+    message = message:match("^%s*(.-)%s*$")
+
+    if message == "" then
+        return false, "Message cannot be empty."
+    end
+
     local player = minetest.get_player_by_name(target)
 
     if not player then
@@ -187,26 +195,37 @@ local function send_dm(name, param)
     return true
 end
 
-minetest.register_chatcommand("msg", {
-    params = "<player> <message>",
-    description = "Send a direct message to a player",
-    privs = {shout = true},
+-- Intercept the built-in /msg command
 
-    func = send_dm,
-})
+minetest.register_on_chatcommand(function(name, command, param)
+    if command ~= "msg" then
+        return false
+    end
+
+    local ok, err = send_dm(name, param)
+
+    if not ok then
+        minetest.chat_send_player(name, err)
+    end
+
+    return true
+end)
+
+-- Additional /tell command
 
 minetest.register_chatcommand("tell", {
     params = "<player> <message>",
     description = "Send a direct message to a player",
     privs = {shout = true},
 
-    func = send_dm,
+    func = function(name, param)
+        return send_dm(name, param)
+    end,
 })
 
 -- Public chat
 
 minetest.register_on_chat_message(function(name, message)
-
     -- Do not intercept chat commands.
     if message:sub(1, 1) == "/" then
         return false
@@ -223,6 +242,7 @@ minetest.register_on_chat_message(function(name, message)
 
     local data = get_tag(name)
 
+    -- Let the default handler process messages without tags.
     if not data then
         return false
     end
