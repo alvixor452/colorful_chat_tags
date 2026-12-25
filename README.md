@@ -12,8 +12,22 @@ Give your players a little more personality with custom-colored chat tags!
 - Custom privileges for tag management.
 - Colored tags in public chat messages.
 - Colored tags in direct messages (DM).
+- Optional compatibility with the official LocalChat mod.
+- Preserves LocalChat's local and global chat functionality.
 - Public chat message logging.
 - Simple chat commands.
+
+## Compatibility
+
+Colorful Chat Tags works independently or alongside the official [LocalChat](https://github.com/qPex/localchat) mod.
+
+When LocalChat is installed:
+- Player tags are displayed in LocalChat messages.
+- Local chat and its 100-block radius are preserved.
+- Global chat using the `!` prefix is preserved.
+- LocalChat's original message formatting and notifications are preserved.
+
+LocalChat is an optional dependency. It is not bundled with Colorful Chat Tags.
 
 ## Commands
 
