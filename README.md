@@ -19,7 +19,7 @@ Give your players a little more personality with custom-colored chat tags!
 
 ## Compatibility
 
-Colorful Chat Tags works independently or alongside the official [LocalChat](https://github.com/qPex/localchat) mod.
+Colorful Chat Tags works independently or alongside the official [LocalChat](https://github.com/ScarletRedMan/MineTest-LocalChat) mod.
 
 When LocalChat is installed:
 - Player tags are displayed in LocalChat messages.
