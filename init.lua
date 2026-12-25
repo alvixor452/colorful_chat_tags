@@ -58,6 +58,10 @@ local function format_name(name)
     return colored_tag .. " " .. name
 end
 
+colorful_chat_tags = colorful_chat_tags or {}
+
+colorful_chat_tags.format_name = format_name
+
 -- Set tag
 
 minetest.register_chatcommand("tagset", {
@@ -159,7 +163,7 @@ minetest.register_chatcommand("taginfo", {
 -- Direct messages
 
 local function send_dm(name, param)
-    if not minetest.check_player_privs(name, {shout = true}) then
+    if not minetest.check_player_privs(name, { shout = true }) then
         return false, "You don't have permission to use chat."
     end
 
@@ -216,7 +220,7 @@ end)
 minetest.register_chatcommand("tell", {
     params = "<player> <message>",
     description = "Send a direct message to a player",
-    privs = {shout = true},
+    privs = { shout = true },
 
     func = function(name, param)
         return send_dm(name, param)
@@ -225,48 +229,104 @@ minetest.register_chatcommand("tell", {
 
 -- Public chat
 
-minetest.register_on_chat_message(function(name, message)
-    -- Do not intercept chat commands.
-    if message:sub(1, 1) == "/" then
-        return false
-    end
+if not minetest.get_modpath("localchat") then
+    minetest.register_on_chat_message(function(name, message)
+        -- Do not intercept chat commands.
+        if message:sub(1, 1) == "/" then
+            return false
+        end
 
-    -- Enforce the shout privilege.
-    if not minetest.check_player_privs(name, {shout = true}) then
-        minetest.chat_send_player(
-            name,
-            "You don't have permission to use chat."
+        -- Enforce the shout privilege.
+        if not minetest.check_player_privs(name, { shout = true }) then
+            minetest.chat_send_player(
+                name,
+                "You don't have permission to use chat."
+            )
+            return true
+        end
+
+        local data = get_tag(name)
+
+        -- Let the default handler process messages without tags.
+        if not data then
+            return false
+        end
+
+        local colored_tag = minetest.colorize(
+            data.color,
+            "[" .. data.tag .. "]"
         )
+
+        local formatted_message =
+            colored_tag .. " " .. name .. ": " .. message
+
+        -- Log tagged public messages.
+        minetest.log(
+            "action",
+            "<" .. name .. "> " .. message
+        )
+
+        minetest.chat_send_all(formatted_message)
+
         return true
-    end
+    end)
+end
+-- LocalChat compatibility
 
-    local data = get_tag(name)
+if minetest.get_modpath("localchat") then
+    minetest.register_on_mods_loaded(function()
+        for index, callback in ipairs(core.registered_on_chat_messages) do
+            local origin = core.callback_origins[callback]
 
-    -- Let the default handler process messages without tags.
-    if not data then
-        return false
-    end
+            if origin and origin.mod == "localchat" then
+                local original_callback = callback
 
-    local colored_tag = minetest.colorize(
-        data.color,
-        "[" .. data.tag .. "]"
-    )
+                local wrapped_callback = function(name, message)
+                    local original_send = minetest.chat_send_player
 
-    local formatted_message =
-        colored_tag .. " " .. name .. ": " .. message
+                    minetest.chat_send_player = function(recipient, text, ...)
+                        if type(text) == "string" and get_tag(name) then
+                            local plain = text:gsub("\27%(c@.-%)", "")
 
-    -- Log tagged public messages.
-    minetest.log(
-        "action",
-        "<" .. name .. "> " .. message
-    )
+                            local local_prefix = "(L) <" .. name .. "> "
+                            local global_prefix = "(G) <" .. name .. "> "
 
-    minetest.chat_send_all(formatted_message)
+                            if plain:sub(1, #local_prefix) == local_prefix
+                                or plain:sub(1, #global_prefix) == global_prefix then
+                                local position = text:find(name, 1, true)
 
-    return true
-end)
+                                if position then
+                                    text = text:sub(1, position - 1)
+                                        .. format_name(name)
+                                        .. text:sub(position + #name)
+                                end
+                            end
+                        end
 
+                        return original_send(recipient, text, ...)
+                    end
+
+                    local success, result = pcall(original_callback, name, message)
+
+                    minetest.chat_send_player = original_send
+
+                    if not success then
+                        error(result, 0)
+                    end
+
+                    return result
+                end
+
+                core.registered_on_chat_messages[index] = wrapped_callback
+                core.callback_origins[wrapped_callback] = origin
+
+                minetest.log("action", "[CCT] LocalChat compatibility enabled.")
+                break
+            end
+        end
+    end)
+end
 minetest.log(
     "action",
-    "[colorful_chat_tags] Loaded Colorful Chat Tags v1.1.0."
+    "[colorful_chat_tags] Loaded Colorful Chat Tags v1.2.0."
 )
